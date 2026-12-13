@@ -17689,6 +17689,31 @@ function apiPlanPctWinText(modelId, win, left) {
   for (var j = 0; j < list.length; j++) parts.push(one(list[j]))
   return parts.join(' · ')
 }
+// 本地分支新增：不带窗口标签的「已用% / 剩余%」文本（如 "77%"）——
+// 气泡模板里不想出现「周 / 5h」字头时用 {plan_pct} / {plan_pct_left}。
+function apiPlanPctBareText(modelId, win, left) {
+  var list = apiPlanWinList(modelId)
+  function one(w) {
+    var v = w.usedPct
+    if (v === null || v === undefined) return '--'
+    return apiPlanPctText(left ? Math.max(0, 100 - Number(v)) : Number(v))
+  }
+  if (list) {
+    if (win && win !== 'all') {
+      for (var i = 0; i < list.length; i++) { if (list[i].key === win) return one(list[i]) }
+      return '--'
+    }
+    var parts = []
+    for (var j = 0; j < list.length; j++) parts.push(one(list[j]))
+    return parts.join(' · ')
+  }
+  var p = apiPlanOf(modelId)
+  if (!p || !p.ok) return '--'
+  if (!left) return apiPlanPctText(p.usedPct)
+  if (p.remainPct !== null && p.remainPct !== undefined) return apiPlanPctText(p.remainPct)
+  if (p.usedPct !== null && p.usedPct !== undefined) return apiPlanPctText(Math.max(0, 100 - Number(p.usedPct)))
+  return '--'
+}
 // 按窗口取「重置倒计时」文本；非多窗口厂商返回 null
 function apiPlanResetWinText(modelId, win) {
   var list = apiPlanWinList(modelId)
@@ -17811,6 +17836,9 @@ function bubbleContentTokenMap(m) {
     map['plan_used'] = map['plan']
     map['plan_left'] = apiPlanLeftText(m.modelId, pwin)
     map['plan_reset'] = apiPlanResetText(m.modelId, pwin)
+    // 本地分支新增:不带窗口标签的百分比(如 "77%"),供气泡里不想要「周 / 5h」字头的模块使用
+    map['plan_pct'] = apiPlanPctBareText(m.modelId, pwin, false)
+    map['plan_pct_left'] = apiPlanPctBareText(m.modelId, pwin, true)
     return map
   }
   if (m.type === 'balance') {
@@ -17856,6 +17884,8 @@ function bubbleTplHelpItems(m) {
     }
     add('plan', '订阅额度已用百分比（多窗口厂商按「显示样式」所选窗口，带窗口标签）')
     add('plan_left', '订阅额度剩余百分比（同上）')
+    add('plan_pct', '订阅额度已用百分比（不带窗口标签，如 77%）')
+    add('plan_pct_left', '订阅额度剩余百分比（不带窗口标签）')
     add('plan_reset', '订阅额度刷新倒计时（同上；全部窗口时为紧凑倒计时）')
     return arr
   }
@@ -18366,8 +18396,15 @@ function bubbleRowsTo(parentEl, mods) {
     }
     row.style.fontSize = 'calc(var(--dshw-u) * ' + bubbleModuleFontU(fSize) + ')'
     // 加粗:普通模块 700;余额模块默认本就 800(重档),勾选加粗须用更重 900,避免“700 < 默认800”反而变细
-    if (fBold) row.style.fontWeight = (m.type === 'balance') ? '900' : '700'
-    else if (m.type === 'balance') row.style.fontWeight = '800'
+    // 本地分支新增:模块可带 weight 显式指定字重(400/500/600/700/800/900),让「额度」模块也能和「余额」一样用 800
+    var wExplicit = Number(m.weight)
+    if (wExplicit === 400 || wExplicit === 500 || wExplicit === 600 || wExplicit === 700 || wExplicit === 800 || wExplicit === 900) {
+      row.style.fontWeight = String(wExplicit)
+    } else if (fBold) {
+      row.style.fontWeight = (m.type === 'balance') ? '900' : '700'
+    } else if (m.type === 'balance') {
+      row.style.fontWeight = '800'
+    }
     if (fItalic) row.style.fontStyle = 'italic'
     if (fUl) row.style.textDecoration = 'underline'
     var fFont = m.fontFamily || ''
